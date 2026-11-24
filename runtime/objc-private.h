@@ -236,6 +236,7 @@ private:
     uintptr_t sidetable_retainCount();
 #if DEBUG
     bool sidetable_present();
+    void sidetable_purgeStale();
 #endif
 };
 
