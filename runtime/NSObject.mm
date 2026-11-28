@@ -2274,9 +2274,11 @@ NONLAZY_CLASS
 __attribute__((objc_nonlazy_class))
 #endif
 @implementation NSObject
-#ifdef DARLING
-NONLAZY_CLASS_LOAD
-#endif
+
+// As in Apple's runtime, NSObject answers +load: code sends [SomeClass load]
+// to make sure a class (and the bundle it comes from) is loaded.
++ (void)load {
+}
 
 + (void)initialize {
 }
