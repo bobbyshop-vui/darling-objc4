@@ -581,12 +581,7 @@ objc_loadWeakRetained(id *location)
         if (cls->isInitialized() || _thisThreadIsInitializingClass(cls)) {
             BOOL (*tryRetain)(id, SEL) = (BOOL(*)(id, SEL))
             #if defined(DARLING) && defined(__i386__)
-                // The legacy runtime has no TryCache variant; the weak table
-                // lock is held, which class_getMethodImplementation forbids.
-                lookUpImpOrForward(obj, @selector(retainWeakReference), cls, 0);
-                if ((IMP)tryRetain == _objc_msgForward_impcache) {
-                    tryRetain = (BOOL(*)(id, SEL))_objc_msgForward;
-                }
+                class_getMethodImplementation(cls, @selector(retainWeakReference));
             #else
                 lookUpImpOrForwardTryCache(obj, @selector(retainWeakReference), cls);
             #endif
@@ -1507,6 +1502,26 @@ objc_object::sidetable_present()
 
     return result;
 }
+
+// Darling: an object can reach dealloc with a side table / weak table entry
+// that its isa bits do not account for (typically a stale entry left by an
+// earlier object at the same address that was freed without going through
+// object_dispose). Apple's release libobjc never looks at this; instead of
+// aborting, drop the entry and nil any weak references to the dying object.
+void
+objc_object::sidetable_purgeStale()
+{
+    SideTable& table = SideTables()[this];
+
+    table.lock();
+
+    if (weak_is_registered_no_lock(&table.weak_table, (id)this)) {
+        weak_clear_no_lock(&table.weak_table, (id)this);
+    }
+    table.refcnts.erase(this);
+
+    table.unlock();
+}
 #endif
 
 #if SUPPORT_NONPOINTER_ISA
@@ -1763,18 +1778,6 @@ objc_object::sidetable_setWeaklyReferenced_nolock()
 }
 
 
-void
-objc_object::performLastRelease()
-{
-#if __OBJC2__
-    if (slowpath(ISA()->hasCustomDeallocInitiation())) {
-        ((void(*)(objc_object *, SEL))objc_msgSend)(this, @selector(_objc_initiateDealloc));
-        return;
-    }
-#endif
-    ((void(*)(objc_object *, SEL))objc_msgSend)(this, @selector(dealloc));
-}
-
 // rdar://20206767
 // return uintptr_t instead of bool so that the various raw-isa 
 // -release paths all return zero in eax
@@ -1802,7 +1805,7 @@ objc_object::sidetable_release(bool locked, bool performDealloc)
     }
     table.unlock();
     if (do_dealloc  &&  performDealloc) {
-        performLastRelease();
+        ((void(*)(objc_object *, SEL))objc_msgSend)(this, @selector(dealloc));
     }
     return do_dealloc;
 }
@@ -2200,16 +2203,6 @@ objc_unsafeClaimAutoreleasedReturnValue(id obj)
     return objc_releaseAndReturn(obj);
 }
 
-// Accept a value returned through a +0 autoreleasing convention for use at +1,
-// as newer compilers emit it in place of objc_retainAutoreleasedReturnValue.
-id
-objc_claimAutoreleasedReturnValue(id obj)
-{
-    if (acceptOptimizedReturn() == ReturnAtPlus1) return obj;
-
-    return objc_retain(obj);
-}
-
 id
 objc_retainAutorelease(id obj)
 {
@@ -2281,21 +2274,11 @@ NONLAZY_CLASS
 __attribute__((objc_nonlazy_class))
 #endif
 @implementation NSObject
-#ifdef DARLING
-NONLAZY_CLASS_LOAD
-#endif
 
-// objc/NSObject.h declares +load on the root class, so every class answers it
-// and "[super load]" is valid inside any +load, including one in a category
-// that swizzles methods. The method is empty. NONLAZY_CLASS_LOAD above stands
-// in for the nonlazy attribute on old compilers (and then defines this very
-// method); with the attribute it defines nothing, so the method is added here.
-#ifdef DARLING
-#if __has_attribute(objc_nonlazy_class)
+// As in Apple's runtime, NSObject answers +load: code sends [SomeClass load]
+// to make sure a class (and the bundle it comes from) is loaded.
 + (void)load {
 }
-#endif
-#endif
 
 + (void)initialize {
 }

@@ -229,8 +229,6 @@ private:
     id sidetable_retain_slow(SideTable& table);
 
     uintptr_t sidetable_release(bool locked = false, bool performDealloc = true);
-    // Sends -dealloc, or -_objc_initiateDealloc for a class with custom dealloc initiation.
-    void performLastRelease();
     uintptr_t sidetable_release_slow(SideTable& table, bool performDealloc = true);
 
     bool sidetable_tryRetain();
@@ -238,6 +236,7 @@ private:
     uintptr_t sidetable_retainCount();
 #if DEBUG
     bool sidetable_present();
+    void sidetable_purgeStale();
 #endif
 };
 
@@ -888,9 +887,6 @@ inline void* operator new(std::size_t size, const std::nothrow_t&) noexcept(true
 inline void* operator new[](std::size_t size, const std::nothrow_t&) noexcept(true) { return malloc(size); }
 inline void operator delete(void* p) noexcept(true) { free(p); }
 inline void operator delete[](void* p) noexcept(true) { free(p); }
-// C++14 sized deallocation must use the same private allocator as new.
-inline void operator delete(void* p, std::size_t) noexcept(true) { free(p); }
-inline void operator delete[](void* p, std::size_t) noexcept(true) { free(p); }
 inline void operator delete(void* p, const std::nothrow_t&) noexcept(true) { free(p); }
 inline void operator delete[](void* p, const std::nothrow_t&) noexcept(true) { free(p); }
 #pragma clang diagnostic pop

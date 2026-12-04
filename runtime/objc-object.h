@@ -557,7 +557,9 @@ objc_object::clearDeallocating()
         clearDeallocating_slow();
     }
 
-    assert(!sidetable_present());
+#if DEBUG
+    if (slowpath(sidetable_present())) sidetable_purgeStale();
+#endif
 }
 
 
@@ -576,7 +578,9 @@ objc_object::rootDealloc()
 #endif
                  !isa.has_sidetable_rc))
     {
-        assert(!sidetable_present());
+#if DEBUG
+        if (slowpath(sidetable_present())) sidetable_purgeStale();
+#endif
         free(this);
     } 
     else {
@@ -897,7 +901,7 @@ deallocate:
     __c11_atomic_thread_fence(__ATOMIC_ACQUIRE);
 
     if (performDealloc) {
-        performLastRelease();
+        ((void(*)(objc_object *, SEL))objc_msgSend)(this, @selector(dealloc));
     }
     return true;
 }
